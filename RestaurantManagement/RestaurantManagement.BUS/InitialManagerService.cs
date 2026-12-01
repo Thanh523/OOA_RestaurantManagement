@@ -42,12 +42,11 @@ public sealed class InitialManagerService
                 nameof(password));
         }
 
-        var (hash, salt) = PasswordHasher.CreateHash(password);
+        var passwordHash = PasswordHasher.CreateHash(password);
         return await _managerRepository.CreateInitialManagerAsync(
             username,
             fullName,
-            hash,
-            salt,
+            passwordHash,
             cancellationToken);
     }
 }

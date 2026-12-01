@@ -1,9 +1,10 @@
 using System.Data.Common;
-using RestaurantManagement.BUS;
+using RestaurantManagement.DAL;
 using RestaurantManagement.DTO;
 
 namespace RestaurantManagement.GUI;
 
+// Màn hình danh sách và các thao tác quản lý bàn ăn của nhân viên quản lý.
 public sealed class DiningTableManagementForm : Form
 {
     private static readonly Color Navy = Color.FromArgb(29, 42, 59);
@@ -12,18 +13,20 @@ public sealed class DiningTableManagementForm : Form
     private static readonly Color MutedText = Color.FromArgb(113, 124, 141);
     private static readonly Color PageBackground = Color.FromArgb(246, 248, 251);
 
-    private readonly DiningTableService _tableService;
+    private readonly string _connectionString;
     private readonly ManagerProfile _manager;
     private readonly TextBox _codeFilter = new();
-    private readonly TextBox _areaFilter = new();
+    private readonly ComboBox _areaFilter = new();
     private readonly ComboBox _statusFilter = new();
     private readonly DataGridView _tableGrid = new();
+    private readonly Panel _emptyStatePanel = new();
     private readonly Label _resultLabel = new();
     private readonly Dictionary<string, Button> _statusCards = new(StringComparer.Ordinal);
 
-    public DiningTableManagementForm(DiningTableService tableService, ManagerProfile manager)
+    // Nhận lớp nghiệp vụ và người dùng hiện tại; tải dữ liệu khi form được nạp.
+    public DiningTableManagementForm(string connectionString, ManagerProfile manager)
     {
-        _tableService = tableService;
+        _connectionString = connectionString;
         _manager = manager;
         Text = "Quản lý bàn ăn";
         StartPosition = FormStartPosition.CenterParent;
@@ -33,9 +36,14 @@ public sealed class DiningTableManagementForm : Form
         Font = new Font("Segoe UI", 9.5F);
 
         BuildLayout();
-        Load += async (_, _) => await RefreshTablesAsync();
+        Load += async (_, _) =>
+        {
+            await LoadAreaOptionsAsync();
+            await RefreshTablesAsync();
+        };
     }
 
+    // Ghép thanh điều hướng, thanh trên cùng và vùng nội dung chính.
     private void BuildLayout()
     {
         var shell = new TableLayoutPanel
@@ -60,6 +68,7 @@ public sealed class DiningTableManagementForm : Form
         Controls.Add(shell);
     }
 
+    // Tạo thanh điều hướng và hiển thị thông tin quản lý đang đăng nhập.
     private Control BuildSidebar()
     {
         var sidebar = new TableLayoutPanel
@@ -122,10 +131,7 @@ public sealed class DiningTableManagementForm : Form
         };
         var tablesButton = CreateSidebarButton("Quản lý bàn ăn", selected: true);
         tablesButton.Click += async (_, _) => await RefreshTablesAsync();
-        var homeButton = CreateSidebarButton("Quay lại tổng quan", selected: false);
-        homeButton.Click += (_, _) => Close();
         navigation.Controls.Add(tablesButton);
-        navigation.Controls.Add(homeButton);
         sidebar.Controls.Add(navigation, 0, 2);
 
         var userPanel = new Panel
@@ -146,6 +152,7 @@ public sealed class DiningTableManagementForm : Form
         return sidebar;
     }
 
+    // Tạo breadcrumb, vai trò người dùng và nút đăng xuất.
     private Control BuildTopBar()
     {
         var topBar = new Panel
@@ -181,6 +188,7 @@ public sealed class DiningTableManagementForm : Form
         topBar.Controls.Add(roleLabel);
         void PositionRoleLabel()
         {
+            // Giữ nút đăng xuất và vai trò sát mép phải khi kích thước form thay đổi.
             logoutButton.Location = new Point(
                 Math.Max(26, topBar.ClientSize.Width - logoutButton.Width - 24),
                 13);
@@ -194,6 +202,7 @@ public sealed class DiningTableManagementForm : Form
         return topBar;
     }
 
+    // Sắp xếp tiêu đề, thẻ trạng thái, bộ lọc, bảng dữ liệu và chân trang.
     private Control BuildMainContent()
     {
         var layout = new TableLayoutPanel
@@ -219,6 +228,7 @@ public sealed class DiningTableManagementForm : Form
         return layout;
     }
 
+    // Hiển thị tiêu đề trang và nút mở chức năng thêm bàn.
     private Control BuildPageHeading()
     {
         var panel = new Panel { Dock = DockStyle.Fill };
@@ -249,6 +259,7 @@ public sealed class DiningTableManagementForm : Form
         return panel;
     }
 
+    // Tạo các thẻ lọc nhanh theo trạng thái bàn.
     private Control BuildStatusCards()
     {
         var cards = new FlowLayoutPanel
@@ -261,7 +272,7 @@ public sealed class DiningTableManagementForm : Form
         };
 
         AddStatusCard(cards, string.Empty, "Tất cả");
-        foreach (var status in DiningTableService.AvailableStatuses)
+        foreach (var status in BanAn.TrangThaiHopLe)
         {
             AddStatusCard(cards, status, status);
         }
@@ -269,6 +280,7 @@ public sealed class DiningTableManagementForm : Form
         return cards;
     }
 
+    // Thẻ trạng thái vừa hiển thị số lượng, vừa chọn trạng thái để lọc danh sách.
     private void AddStatusCard(FlowLayoutPanel parent, string status, string label)
     {
         var button = new Button
@@ -295,6 +307,7 @@ public sealed class DiningTableManagementForm : Form
         parent.Controls.Add(button);
     }
 
+    // Tạo các trường tìm kiếm và gắn sự kiện tìm kiếm/đặt lại.
     private Control BuildFilters()
     {
         var panel = new Panel
@@ -323,10 +336,14 @@ public sealed class DiningTableManagementForm : Form
         fields.Controls.Add(CreateFilterLabel("Khu vực"), 1, 0);
         fields.Controls.Add(CreateFilterLabel("Trạng thái"), 2, 0);
         ConfigureFilterTextBox(_codeFilter, "Nhập mã bàn");
-        ConfigureFilterTextBox(_areaFilter, "Nhập khu vực");
+        _areaFilter.Dock = DockStyle.Fill;
+        _areaFilter.DropDownStyle = ComboBoxStyle.DropDownList;
+        _areaFilter.Items.Add("Tất cả khu vực");
+        _areaFilter.SelectedIndex = 0;
+        StyleFilterControl(_areaFilter);
         _statusFilter.DropDownStyle = ComboBoxStyle.DropDownList;
         _statusFilter.Items.Add("Tất cả");
-        _statusFilter.Items.AddRange(DiningTableService.AvailableStatuses.Cast<object>().ToArray());
+        _statusFilter.Items.AddRange(BanAn.TrangThaiHopLe.Cast<object>().ToArray());
         _statusFilter.SelectedIndex = 0;
         StyleFilterControl(_statusFilter);
         fields.Controls.Add(_codeFilter, 0, 1);
@@ -340,24 +357,17 @@ public sealed class DiningTableManagementForm : Form
         var resetButton = CreateSecondaryButton("Đặt lại");
         resetButton.Dock = DockStyle.Fill;
         resetButton.Margin = new Padding(4, 0, 0, 0);
-        resetButton.Click += async (_, _) =>
-        {
-            _codeFilter.Clear();
-            _areaFilter.Clear();
-            _statusFilter.SelectedIndex = 0;
-            UpdateStatusCardSelection();
-            await RefreshTablesAsync();
-        };
+        resetButton.Click += async (_, _) => await ResetFiltersAsync();
         fields.Controls.Add(searchButton, 3, 1);
         fields.Controls.Add(resetButton, 4, 1);
 
         _codeFilter.KeyDown += async (_, e) => await SearchOnEnterAsync(e);
-        _areaFilter.KeyDown += async (_, e) => await SearchOnEnterAsync(e);
         _statusFilter.SelectedIndexChanged += (_, _) => UpdateStatusCardSelection();
         panel.Controls.Add(fields);
         return panel;
     }
 
+    // Cấu hình bảng chỉ đọc; các nút thao tác nằm ở từng dòng dữ liệu.
     private Control BuildTableGrid()
     {
         var panel = new Panel
@@ -393,20 +403,92 @@ public sealed class DiningTableManagementForm : Form
         _tableGrid.CellFormatting += FormatStatusCell;
         _tableGrid.CellContentClick += TableGrid_CellContentClick;
 
-        AddTextColumn(nameof(DiningTable.Code), "Mã bàn", 90);
-        AddTextColumn(nameof(DiningTable.Area), "Khu vực", 130);
+        AddTextColumn(nameof(BanAn.MaBan), "Mã bàn", 90);
+        AddTextColumn(nameof(BanAn.KhuVuc), "Khu vực", 130);
         _tableGrid.Columns[^1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-        AddTextColumn(nameof(DiningTable.Capacity), "Sức chứa", 75);
-        AddTextColumn(nameof(DiningTable.Status), "Trạng thái", 115);
+        AddTextColumn(nameof(BanAn.SucChua), "Sức chứa", 75);
+        AddTextColumn(nameof(BanAn.TrangThaiBan), "Trạng thái", 115);
         AddActionColumn("DetailAction", "Chi tiết", 75);
         AddActionColumn("StatusAction", "Đổi trạng thái", 110);
         AddActionColumn("EditAction", "Chỉnh sửa", 85);
         AddActionColumn("DeleteAction", "Xóa", 60);
 
+        _emptyStatePanel.Dock = DockStyle.Fill;
+        _emptyStatePanel.BackColor = Color.White;
+        _emptyStatePanel.Visible = false;
+        var emptyIcon = new Label
+        {
+            Text = "⌕",
+            Font = new Font("Segoe UI Symbol", 34F),
+            ForeColor = Color.FromArgb(156, 166, 180),
+            TextAlign = ContentAlignment.MiddleCenter,
+            Size = new Size(64, 54)
+        };
+        var emptyTitle = new Label
+        {
+            Text = "Không tìm thấy bàn phù hợp",
+            Font = new Font("Segoe UI", 12F, FontStyle.Bold),
+            ForeColor = TextColor,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Size = new Size(320, 28)
+        };
+        var emptyDescription = new Label
+        {
+            Text = "Thử thay đổi từ khóa hoặc xóa bộ lọc để xem lại danh sách.",
+            Font = new Font("Segoe UI", 9F),
+            ForeColor = MutedText,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Size = new Size(390, 40)
+        };
+        var emptyResetButton = CreateSecondaryButton("Đặt lại bộ lọc");
+        emptyResetButton.Size = new Size(125, 34);
+        emptyResetButton.Click += async (_, _) => await ResetFiltersAsync();
+        _emptyStatePanel.Controls.AddRange(
+            [emptyIcon, emptyTitle, emptyDescription, emptyResetButton]);
+        void PositionEmptyState()
+        {
+            emptyIcon.Location = new Point((_emptyStatePanel.ClientSize.Width - emptyIcon.Width) / 2, 35);
+            emptyTitle.Location = new Point((_emptyStatePanel.ClientSize.Width - emptyTitle.Width) / 2, 92);
+            emptyDescription.Location = new Point(
+                (_emptyStatePanel.ClientSize.Width - emptyDescription.Width) / 2,
+                124);
+            emptyResetButton.Location = new Point(
+                (_emptyStatePanel.ClientSize.Width - emptyResetButton.Width) / 2,
+                174);
+        }
+
+        _emptyStatePanel.Resize += (_, _) => PositionEmptyState();
+        PositionEmptyState();
         panel.Controls.Add(_tableGrid);
+        panel.Controls.Add(_emptyStatePanel);
+        _emptyStatePanel.BringToFront();
         return panel;
     }
 
+    private async Task LoadAreaOptionsAsync()
+    {
+        try
+        {
+            var tables = await BanAn.XemDanhSach(_connectionString);
+            var areas = tables
+                .Select(table => table.KhuVuc)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(area => area, StringComparer.CurrentCultureIgnoreCase)
+                .Cast<object>()
+                .ToArray();
+
+            _areaFilter.BeginUpdate();
+            _areaFilter.Items.AddRange(areas);
+            _areaFilter.EndUpdate();
+            _areaFilter.SelectedIndex = 0;
+        }
+        catch (DbException exception)
+        {
+            ShowDatabaseError("Không thể tải danh sách khu vực.", exception);
+        }
+    }
+
+    // Hiển thị thông tin kết quả ở cuối vùng nội dung.
     private Control BuildFooter()
     {
         var footer = new Panel { Dock = DockStyle.Fill };
@@ -426,6 +508,7 @@ public sealed class DiningTableManagementForm : Form
         return footer;
     }
 
+    // Lấy danh sách theo bộ lọc cùng lúc với thống kê trạng thái, sau đó cập nhật giao diện.
     private async Task RefreshTablesAsync()
     {
         var codeFilter = _codeFilter.Text.Trim();
@@ -450,17 +533,31 @@ public sealed class DiningTableManagementForm : Form
             var status = _statusFilter.SelectedIndex > 0
                 ? _statusFilter.SelectedItem?.ToString()
                 : null;
-            var tablesTask = _tableService.GetAllAsync(codeFilter, _areaFilter.Text, status);
-            var countsTask = _tableService.GetStatusCountsAsync();
+            var code = _codeFilter.Text.Trim();
+            var area = _areaFilter.SelectedIndex > 0
+                ? _areaFilter.SelectedItem?.ToString()
+                : null;
+            var hasFilters = !string.IsNullOrWhiteSpace(code) ||
+                             !string.IsNullOrWhiteSpace(area) ||
+                             !string.IsNullOrWhiteSpace(status);
+            var tablesTask = hasFilters
+                ? BanAn.TimKiemBan(_connectionString, code, area, status)
+                : BanAn.XemDanhSach(_connectionString);
+            var countsTask = BanAn.DemSoBanTheoTrangThai(_connectionString);
             await Task.WhenAll(tablesTask, countsTask);
 
             var tables = await tablesTask;
             var counts = await countsTask;
             _tableGrid.DataSource = tables.ToList();
+            _tableGrid.Visible = tables.Count > 0;
+            _emptyStatePanel.Visible = tables.Count == 0;
+            if (tables.Count == 0)
+            {
+                _emptyStatePanel.BringToFront();
+            }
+
             UpdateStatusCardCounts(counts);
-            _resultLabel.Text = tables.Count == 0
-                ? "Không tìm thấy bàn phù hợp."
-                : $"Đang hiển thị {tables.Count} bàn ăn";
+            _resultLabel.Text = $"Đang hiển thị {tables.Count} bàn ăn";
             UpdateStatusCardSelection();
         }
         catch (DbException exception)
@@ -469,18 +566,27 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
+    private async Task ResetFiltersAsync()
+    {
+        _codeFilter.Clear();
+        _areaFilter.SelectedIndex = 0;
+        _statusFilter.SelectedIndex = 0;
+        UpdateStatusCardSelection();
+        await RefreshTablesAsync();
+    }
+
+    // Mở form nhập bàn, chuyển dữ liệu hợp lệ xuống lớp nghiệp vụ rồi tải lại danh sách.
     private async Task AddTableAsync()
     {
         try
         {
-            var tables = await _tableService.GetAllAsync();
+            var areas = _areaFilter.Items
+                .Cast<string>()
+                .Skip(1)
+                .ToArray();
             using var editor = new DiningTableEditorForm(
-                async table =>
-                {
-                    await _tableService.AddAsync(table);
-                    return true;
-                },
-                areas: tables.Select(table => table.Area).Distinct(StringComparer.OrdinalIgnoreCase));
+                table => BanAn.ThemBan(_connectionString, table),
+                areas: areas);
             if (editor.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -499,15 +605,19 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
-    private async Task EditTableAsync(DiningTable table)
+    // Mở form với dữ liệu bàn đã chọn và lưu thay đổi qua lớp nghiệp vụ.
+    private async Task EditTableAsync(BanAn table)
     {
         try
         {
-            var tables = await _tableService.GetAllAsync();
+            var tables = await BanAn.XemDanhSach(_connectionString);
             using var editor = new DiningTableEditorForm(
-                updatedTable => _tableService.UpdateAsync(table.Code, updatedTable),
+                updatedTable => BanAn.SuaThongTinBan(
+                    _connectionString,
+                    table.MaBan,
+                    updatedTable),
                 table,
-                tables.Select(item => item.Area).Distinct(StringComparer.OrdinalIgnoreCase));
+                tables.Select(item => item.KhuVuc).Distinct(StringComparer.OrdinalIgnoreCase));
             if (editor.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -526,9 +636,10 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
-    private async Task ChangeStatusAsync(DiningTable table)
+    // Chỉ cập nhật trạng thái của bàn đã chọn.
+    private async Task ChangeStatusAsync(BanAn table)
     {
-        using var statusForm = new DiningTableStatusForm(table.Status);
+        using var statusForm = new DiningTableStatusForm(table.TrangThaiBan);
         if (statusForm.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -536,7 +647,10 @@ public sealed class DiningTableManagementForm : Form
 
         try
         {
-            if (await _tableService.UpdateStatusAsync(table.Code, statusForm.SelectedStatus))
+            if (await BanAn.CapNhatTrangThaiBan(
+                    _connectionString,
+                    table.MaBan,
+                    statusForm.SelectedStatus))
             {
                 await RefreshTablesAsync();
                 _resultLabel.Text = "Đã cập nhật trạng thái bàn.";
@@ -556,22 +670,18 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
-    private async Task DeleteTableAsync(DiningTable table)
+    // Yêu cầu xác nhận trước khi xóa; lớp nghiệp vụ/database kiểm tra điều kiện xóa.
+    private async Task DeleteTableAsync(BanAn table)
     {
-        var answer = MessageBox.Show(
-            this,
-            $"Bạn có chắc muốn xóa bàn '{table.Code}' ở khu vực '{table.Area}'?",
-            "Xác nhận xóa bàn",
-            MessageBoxButtons.YesNo,
-            MessageBoxIcon.Warning);
-        if (answer != DialogResult.Yes)
+        using var confirmation = new DiningTableDeleteForm(table);
+        if (confirmation.ShowDialog(this) != DialogResult.Yes)
         {
             return;
         }
 
         try
         {
-            if (await _tableService.DeleteAsync(table.Code))
+            if (await BanAn.XoaBan(_connectionString, table.MaBan))
             {
                 await RefreshTablesAsync();
                 _resultLabel.Text = "Đã xóa bàn thành công.";
@@ -583,12 +693,8 @@ public sealed class DiningTableManagementForm : Form
         }
         catch (InvalidOperationException exception)
         {
-            MessageBox.Show(
-                this,
-                exception.Message,
-                "Không thể xóa bàn",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
+            using var blockedMessage = new DiningTableDeleteForm(table, exception.Message);
+            blockedMessage.ShowDialog(this);
         }
         catch (DbException exception)
         {
@@ -598,11 +704,12 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
+    // Điều hướng lần nhấn nút trên dòng đến đúng thao tác với bàn đó.
     private async void TableGrid_CellContentClick(object? sender, DataGridViewCellEventArgs e)
     {
         if (e.RowIndex < 0 ||
             e.ColumnIndex < 0 ||
-            _tableGrid.Rows[e.RowIndex].DataBoundItem is not DiningTable table)
+            _tableGrid.Rows[e.RowIndex].DataBoundItem is not BanAn table)
         {
             return;
         }
@@ -610,7 +717,7 @@ public sealed class DiningTableManagementForm : Form
         switch (_tableGrid.Columns[e.ColumnIndex].Name)
         {
             case "DetailAction":
-                ShowDetails(table);
+                await ShowDetailsAsync(table);
                 break;
             case "StatusAction":
                 await ChangeStatusAsync(table);
@@ -624,27 +731,33 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
-    private void ShowDetails(DiningTable table)
+    private async Task ShowDetailsAsync(BanAn table)
     {
-        MessageBox.Show(
-            this,
-            $"Mã bàn: {table.Code}\nKhu vực: {table.Area}\nSức chứa: {table.Capacity} người\nTrạng thái: {table.Status}",
-            "Chi tiết bàn ăn",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
+        using var details = new DiningTableDetailsForm(table);
+        switch (details.ShowDialog(this))
+        {
+            case DialogResult.Yes:
+                await EditTableAsync(table);
+                break;
+            case DialogResult.Retry:
+                await ChangeStatusAsync(table);
+                break;
+        }
     }
 
+    // Đồng bộ số bàn trên từng thẻ trạng thái từ kết quả truy vấn database.
     private void UpdateStatusCardCounts(IReadOnlyDictionary<string, int> counts)
     {
         var total = counts.Values.Sum();
         _statusCards[string.Empty].Text = $"Tất cả  {total}";
-        foreach (var status in DiningTableService.AvailableStatuses)
+        foreach (var status in BanAn.TrangThaiHopLe)
         {
             var count = counts.TryGetValue(status, out var value) ? value : 0;
             _statusCards[status].Text = $"{status}  {count}";
         }
     }
 
+    // Đánh dấu thẻ đang lọc để người dùng nhận biết trạng thái được chọn.
     private void UpdateStatusCardSelection()
     {
         if (_statusCards.Count == 0)
@@ -667,6 +780,7 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
+    // Cho phép nhấn Enter trong ô lọc để thực hiện tìm kiếm.
     private async Task SearchOnEnterAsync(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Enter)
@@ -676,6 +790,7 @@ public sealed class DiningTableManagementForm : Form
         }
     }
 
+    // Tạo cột văn bản liên kết với một thuộc tính trong DTO bàn ăn.
     private void AddTextColumn(string propertyName, string title, int width)
     {
         _tableGrid.Columns.Add(new DataGridViewTextBoxColumn
@@ -687,6 +802,7 @@ public sealed class DiningTableManagementForm : Form
         });
     }
 
+    // Tạo cột nút thao tác; sự kiện xử lý được tập trung ở TableGrid_CellContentClick.
     private void AddActionColumn(string name, string title, int width)
     {
         _tableGrid.Columns.Add(new DataGridViewButtonColumn
@@ -701,9 +817,10 @@ public sealed class DiningTableManagementForm : Form
         });
     }
 
+    // Tô màu trạng thái để phân biệt nhanh tình trạng bàn trong bảng.
     private void FormatStatusCell(object? sender, DataGridViewCellFormattingEventArgs e)
     {
-        if (_tableGrid.Columns[e.ColumnIndex].DataPropertyName != nameof(DiningTable.Status) ||
+        if (_tableGrid.Columns[e.ColumnIndex].DataPropertyName != nameof(BanAn.TrangThaiBan) ||
             e.Value is not string status)
         {
             return;
@@ -724,6 +841,7 @@ public sealed class DiningTableManagementForm : Form
         cellStyle.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
     }
 
+    // Tạo nhãn dùng trong khu vực bộ lọc.
     private static Label CreateFilterLabel(string text) =>
         new()
         {
@@ -735,6 +853,7 @@ public sealed class DiningTableManagementForm : Form
             Margin = new Padding(4, 0, 4, 2)
         };
 
+    // Thiết lập placeholder và kiểu hiển thị chung cho ô tìm kiếm.
     private static void ConfigureFilterTextBox(TextBox textBox, string placeholder)
     {
         textBox.PlaceholderText = placeholder;
@@ -742,6 +861,13 @@ public sealed class DiningTableManagementForm : Form
         StyleFilterControl(textBox);
     }
 
+    private static bool IsValidTableCodeSearch(string code) =>
+        code.Length <= 20 &&
+        code.All(character =>
+            char.IsLetterOrDigit(character) ||
+            character == '-');
+
+    // Dùng chung màu sắc, font và khoảng cách cho các control bộ lọc.
     private static void StyleFilterControl(Control control)
     {
         control.Margin = new Padding(4, 1, 8, 3);
@@ -750,6 +876,7 @@ public sealed class DiningTableManagementForm : Form
         control.ForeColor = TextColor;
     }
 
+    // Tạo nút điều hướng và làm nổi bật mục đang được chọn.
     private static Button CreateSidebarButton(string text, bool selected)
     {
         var button = new Button
@@ -768,6 +895,7 @@ public sealed class DiningTableManagementForm : Form
         return button;
     }
 
+    // Kiểu nút dùng cho thao tác chính như thêm mới hoặc tìm kiếm.
     private static Button CreatePrimaryButton(string text)
     {
         var button = new Button
@@ -783,6 +911,7 @@ public sealed class DiningTableManagementForm : Form
         return button;
     }
 
+    // Kiểu nút phụ dùng cho hủy, đặt lại hoặc đăng xuất.
     private static Button CreateSecondaryButton(string text)
     {
         var button = new Button
@@ -798,6 +927,7 @@ public sealed class DiningTableManagementForm : Form
         return button;
     }
 
+    // Dùng chung hộp cảnh báo cho dữ liệu không vượt qua kiểm tra nghiệp vụ.
     private void ShowValidationError(ArgumentException exception)
     {
         MessageBox.Show(
@@ -808,6 +938,7 @@ public sealed class DiningTableManagementForm : Form
             MessageBoxIcon.Warning);
     }
 
+    // Hiển thị thông báo thao tác thất bại kèm chi tiết lỗi SQL Server.
     private void ShowDatabaseError(string message, DbException exception)
     {
         MessageBox.Show(

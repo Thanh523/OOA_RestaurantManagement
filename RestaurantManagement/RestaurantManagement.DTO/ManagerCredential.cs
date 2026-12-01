@@ -5,5 +5,4 @@ public sealed record ManagerCredential(
     string Username,
     string FullName,
     string Role,
-    byte[] PasswordHash,
-    byte[] PasswordSalt);
+    string PasswordHash);

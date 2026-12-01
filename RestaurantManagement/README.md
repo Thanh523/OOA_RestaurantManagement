@@ -4,7 +4,7 @@
 
 ## Chuẩn bị cơ sở dữ liệu
 
-1. Mở `RestaurantManagement.DB/init.sql` trong SQL Server Management Studio và chạy script để tạo database `RestaurantManagement`, bảng `dbo.Managers` và bảng bàn ăn `dbo.BanAn` theo ERD.
+1. Mở `RestaurantManagement.DB/init.sql` trong SQL Server Management Studio và chạy script để tạo database `RestaurantManagement` cùng các bảng trong ERD. Bảng `dbo.Managers` cũ được giữ lại để bảo toàn khả năng tương thích dữ liệu, nhưng luồng đăng nhập mới dùng `dbo.TaiKhoan` và `dbo.NhanVien`.
 2. Mở file `database.connection.json` trong thư mục `RestaurantManagement` và sửa chuỗi `Server` cho đúng SQL Server của bạn. Mẫu hiện tại dùng Windows Authentication với server `DESKTOP-TT7U6R7`:
 
    ```json
@@ -25,9 +25,9 @@ Chạy lệnh sau từ thư mục `RestaurantManagement` sau khi cấu hình k�
 dotnet run --project .\RestaurantManagement.DB
 ```
 
-Chương trình hỏi tên đăng nhập, họ tên và mật khẩu (tối thiểu 12 ký tự; ký tự mật khẩu không hiển thị). Công cụ chỉ tạo tài khoản khi chưa có bản ghi nào trong `dbo.Managers`. Mật khẩu được lưu dưới dạng PBKDF2-HMAC-SHA256 với salt ngẫu nhiên.
+Chương trình hỏi tên đăng nhập, họ tên và mật khẩu (tối thiểu 12 ký tự; ký tự mật khẩu không hiển thị). Công cụ tạo một tài khoản có vai trò `Quản lý` trong `dbo.TaiKhoan` và hồ sơ nhân viên tương ứng trong `dbo.NhanVien`, chỉ khi chưa có tài khoản quản lý nào. Mật khẩu được lưu dưới dạng PBKDF2-HMAC-SHA256 kèm salt ngẫu nhiên trong `MatKhauHash`.
 
-Tài khoản ở LocalDB không tự được sao chép sang SQL Server khác. Nếu `dbo.Managers` trên server đang cấu hình chưa có tài khoản, hãy chạy lệnh khởi tạo trên để tạo tài khoản đầu tiên trong đúng database đó.
+Tài khoản ở LocalDB không tự được sao chép sang SQL Server khác. Hãy chạy lệnh khởi tạo trên để tạo tài khoản trong đúng database đang cấu hình.
 
 ## Chạy ứng dụng
 
@@ -35,7 +35,15 @@ Tài khoản ở LocalDB không tự được sao chép sang SQL Server khác. N
 dotnet run --project .\RestaurantManagement.GUI
 ```
 
-Đăng nhập bằng tài khoản quản lý vừa khởi tạo. Sau khi xác thực thành công, ứng dụng mở thẳng màn hình quản lý bàn ăn; đóng màn hình hoặc chọn đăng xuất sẽ quay lại đăng nhập. Tài khoản bị vô hiệu hóa (`IsActive = 0`) không thể đăng nhập. File cấu hình được copy vào thư mục chạy của GUI và công cụ khởi tạo DB khi build.
+Đăng nhập bằng tài khoản quản lý vừa khởi tạo. Tài khoản phải có vai trò `Quản lý` và nhân viên liên kết phải ở trạng thái `Đang làm`. Sau khi xác thực thành công, ứng dụng mở thẳng màn hình quản lý bàn ăn; đóng màn hình hoặc chọn đăng xuất sẽ quay lại đăng nhập. File cấu hình được copy vào thư mục chạy của GUI và công cụ khởi tạo DB khi build.
+
+## Lược đồ cơ sở dữ liệu
+
+Script khởi tạo tạo các bảng ERD: `TaiKhoan`, `NhanVien`, `BaoCaoThongKe`, `BangLuong`, `CongViec`, `NguyenLieu`, `KhachHang`, `DonDatBan`, `BanAn`, `GoiMon`, `ThanhToan`, `ChiTietGoiMon`, `ThucDon`, `DanhMuc` và `CheBien`. Các cột văn bản dùng `NVARCHAR` để lưu tiếng Việt. Khóa ngoại và khóa chính ghép được tạo theo các mối quan hệ trên sơ đồ.
+
+`dbo.Managers` được giữ lại như bảng cũ; luồng đăng nhập hiện tại xác thực trên `TaiKhoan` và lấy tên/trạng thái nhân viên từ `NhanVien`. Các bảng ERD khác ngoài đăng nhập và `BanAn` hiện mới có lược đồ, chưa có màn hình nghiệp vụ tương ứng trong ứng dụng.
+
+Script có thể chạy lại để tạo các bảng còn thiếu và giữ nguyên dữ liệu bảng đã tồn tại. Nếu `dbo.BanAn` có sức chứa bằng hoặc nhỏ hơn 0, hãy sửa dữ liệu đó trước khi chạy script để thêm ràng buộc sức chứa dương.
 
 ## Quản lý bàn ăn
 

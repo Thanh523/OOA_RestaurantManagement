@@ -23,9 +23,12 @@ public sealed class ManagerRepository
         CancellationToken cancellationToken = default)
     {
         const string query = """
-            SELECT Id, Username, FullName, Role, PasswordHash, PasswordSalt
-            FROM dbo.Managers
-            WHERE Username = @Username AND IsActive = 1;
+            SELECT nv.MaNhanVien, tk.TenDangNhap, nv.TenNhanVien, tk.VaiTro, tk.MatKhauHash
+            FROM dbo.TaiKhoan AS tk
+            INNER JOIN dbo.NhanVien AS nv ON nv.MaTaiKhoan = tk.MaTaiKhoan
+            WHERE tk.TenDangNhap = @Username
+              AND tk.VaiTro = @Role
+              AND nv.TrangThaiLamViec = @WorkStatus;
             """;
 
         await using var connection = new SqlConnection(_connectionString);
@@ -33,6 +36,8 @@ public sealed class ManagerRepository
 
         await using var command = new SqlCommand(query, connection);
         command.Parameters.Add("@Username", SqlDbType.NVarChar, 50).Value = username;
+        command.Parameters.Add("@Role", SqlDbType.NVarChar, 30).Value = "Quản lý";
+        command.Parameters.Add("@WorkStatus", SqlDbType.NVarChar, 30).Value = "Đang làm";
 
         await using var reader = await command.ExecuteReaderAsync(
             CommandBehavior.SingleRow,
@@ -48,21 +53,29 @@ public sealed class ManagerRepository
             reader.GetString(1),
             reader.GetString(2),
             reader.GetString(3),
-            (byte[])reader["PasswordHash"],
-            (byte[])reader["PasswordSalt"]);
+            reader.GetString(4));
     }
 
     public async Task<bool> CreateInitialManagerAsync(
         string username,
         string fullName,
-        byte[] passwordHash,
-        byte[] passwordSalt,
+        string passwordHash,
         CancellationToken cancellationToken = default)
     {
-        const string countQuery = "SELECT COUNT_BIG(1) FROM dbo.Managers WITH (UPDLOCK, HOLDLOCK);";
-        const string insertQuery = """
-            INSERT INTO dbo.Managers (Username, FullName, Role, PasswordHash, PasswordSalt)
-            VALUES (@Username, @FullName, N'Quản lý', @PasswordHash, @PasswordSalt);
+        const string countQuery = """
+            SELECT COUNT_BIG(1)
+            FROM dbo.TaiKhoan WITH (UPDLOCK, HOLDLOCK)
+            WHERE VaiTro = N'Quản lý';
+            """;
+        const string insertAccountQuery = """
+            INSERT INTO dbo.TaiKhoan (MaTaiKhoan, TenDangNhap, MatKhauHash, VaiTro)
+            VALUES (@MaTaiKhoan, @Username, @PasswordHash, N'Quản lý');
+            """;
+        const string insertEmployeeQuery = """
+            INSERT INTO dbo.NhanVien
+                (TenNhanVien, ChucVu, NgayVaoLam, TrangThaiLamViec, MaTaiKhoan)
+            VALUES
+                (@FullName, N'Quản lý', CONVERT(date, GETDATE()), N'Đang làm', @MaTaiKhoan);
             """;
 
         await using var connection = new SqlConnection(_connectionString);
@@ -81,13 +94,20 @@ public sealed class ManagerRepository
             }
         }
 
-        await using (var insertCommand = new SqlCommand(insertQuery, connection, transaction))
+        var accountId = $"TK{Guid.NewGuid():N}"[..20];
+        await using (var accountCommand = new SqlCommand(insertAccountQuery, connection, transaction))
         {
-            insertCommand.Parameters.Add("@Username", SqlDbType.NVarChar, 50).Value = username;
-            insertCommand.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName;
-            insertCommand.Parameters.Add("@PasswordHash", SqlDbType.VarBinary, 32).Value = passwordHash;
-            insertCommand.Parameters.Add("@PasswordSalt", SqlDbType.VarBinary, 16).Value = passwordSalt;
-            await insertCommand.ExecuteNonQueryAsync(cancellationToken);
+            accountCommand.Parameters.Add("@MaTaiKhoan", SqlDbType.NVarChar, 20).Value = accountId;
+            accountCommand.Parameters.Add("@Username", SqlDbType.NVarChar, 50).Value = username;
+            accountCommand.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 255).Value = passwordHash;
+            await accountCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var employeeCommand = new SqlCommand(insertEmployeeQuery, connection, transaction))
+        {
+            employeeCommand.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName;
+            employeeCommand.Parameters.Add("@MaTaiKhoan", SqlDbType.NVarChar, 20).Value = accountId;
+            await employeeCommand.ExecuteNonQueryAsync(cancellationToken);
         }
 
         transaction.Commit();

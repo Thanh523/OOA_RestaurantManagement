@@ -27,7 +27,7 @@ public sealed class ManagerAuthenticationService
             cancellationToken);
 
         if (credential is null ||
-            !PasswordHasher.Verify(password, credential.PasswordHash, credential.PasswordSalt))
+            !PasswordHasher.Verify(password, credential.PasswordHash))
         {
             return null;
         }

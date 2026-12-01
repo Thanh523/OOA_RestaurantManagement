@@ -14,10 +14,9 @@ internal static class Program
         {
             var connectionString = DatabaseConfiguration.GetRequiredConnectionString();
             var managerRepository = new ManagerRepository(connectionString);
-            var tableRepository = new DiningTableRepository(connectionString);
             Application.Run(new LoginForm(
                 new ManagerAuthenticationService(managerRepository),
-                new DiningTableService(tableRepository)));
+                connectionString));
         }
         catch (InvalidOperationException exception)
         {

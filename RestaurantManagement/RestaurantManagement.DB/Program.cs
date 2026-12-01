@@ -3,7 +3,7 @@ using RestaurantManagement.BUS;
 using RestaurantManagement.DAL;
 
 Console.WriteLine("Khởi tạo tài khoản quản lý đầu tiên");
-Console.WriteLine("Tài khoản này chỉ được tạo khi bảng Managers chưa có dữ liệu.");
+Console.WriteLine("Tài khoản này chỉ được tạo khi chưa có tài khoản Quản lý trong TaiKhoan.");
 Console.Write("Tên đăng nhập: ");
 var username = Console.ReadLine() ?? string.Empty;
 Console.Write("Họ và tên: ");
