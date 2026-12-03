@@ -469,7 +469,7 @@ public sealed class DiningTableManagementForm : Form
     {
         try
         {
-            var tables = await BanAn.XemDanhSach(_connectionString);
+            var tables = await BanAn.XemDanhSach();
             var areas = tables
                 .Select(table => table.KhuVuc)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -541,13 +541,17 @@ public sealed class DiningTableManagementForm : Form
                              !string.IsNullOrWhiteSpace(area) ||
                              !string.IsNullOrWhiteSpace(status);
             var tablesTask = hasFilters
-                ? BanAn.TimKiemBan(_connectionString, code, area, status)
-                : BanAn.XemDanhSach(_connectionString);
-            var countsTask = BanAn.DemSoBanTheoTrangThai(_connectionString);
-            await Task.WhenAll(tablesTask, countsTask);
+                ? BanAn.TimKiemBan(code, area, status)
+                : BanAn.XemDanhSach();
+            var allTablesTask = hasFilters
+                ? BanAn.XemDanhSach()
+                : tablesTask;
+            await Task.WhenAll(tablesTask, allTablesTask);
 
             var tables = await tablesTask;
-            var counts = await countsTask;
+            var counts = (await allTablesTask)
+                .GroupBy(table => table.TrangThaiBan, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
             _tableGrid.DataSource = tables.ToList();
             _tableGrid.Visible = tables.Count > 0;
             _emptyStatePanel.Visible = tables.Count == 0;
@@ -585,7 +589,7 @@ public sealed class DiningTableManagementForm : Form
                 .Skip(1)
                 .ToArray();
             using var editor = new DiningTableEditorForm(
-                table => BanAn.ThemBan(_connectionString, table),
+                table => BanAn.ThemBan(table),
                 areas: areas);
             if (editor.ShowDialog(this) != DialogResult.OK)
             {
@@ -610,12 +614,9 @@ public sealed class DiningTableManagementForm : Form
     {
         try
         {
-            var tables = await BanAn.XemDanhSach(_connectionString);
+            var tables = await BanAn.XemDanhSach();
             using var editor = new DiningTableEditorForm(
-                updatedTable => BanAn.SuaThongTinBan(
-                    _connectionString,
-                    table.MaBan,
-                    updatedTable),
+                updatedTable => BanAn.SuaThongTinBan(table.MaBan, updatedTable),
                 table,
                 tables.Select(item => item.KhuVuc).Distinct(StringComparer.OrdinalIgnoreCase));
             if (editor.ShowDialog(this) != DialogResult.OK)
@@ -648,7 +649,6 @@ public sealed class DiningTableManagementForm : Form
         try
         {
             if (await BanAn.CapNhatTrangThaiBan(
-                    _connectionString,
                     table.MaBan,
                     statusForm.SelectedStatus))
             {
@@ -681,7 +681,7 @@ public sealed class DiningTableManagementForm : Form
 
         try
         {
-            if (await BanAn.XoaBan(_connectionString, table.MaBan))
+            if (await BanAn.XoaBan(table.MaBan))
             {
                 await RefreshTablesAsync();
                 _resultLabel.Text = "Đã xóa bàn thành công.";
