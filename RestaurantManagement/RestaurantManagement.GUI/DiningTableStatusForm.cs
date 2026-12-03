@@ -39,7 +39,7 @@ internal sealed class DiningTableStatusForm : Form
         });
 
         _statusInput.DropDownStyle = ComboBoxStyle.DropDownList;
-        _statusInput.Items.AddRange(BanAn.TrangThaiHopLe.Cast<object>().ToArray());
+        _statusInput.Items.AddRange(TrangThaiBanOptions.TatCa.Cast<object>().ToArray());
         _statusInput.SelectedItem = currentStatus;
         _statusInput.Location = new Point(30, 119);
         _statusInput.Size = new Size(400, 34);

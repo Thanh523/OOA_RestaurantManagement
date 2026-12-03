@@ -272,7 +272,7 @@ public sealed class DiningTableManagementForm : Form
         };
 
         AddStatusCard(cards, string.Empty, "Tất cả");
-        foreach (var status in BanAn.TrangThaiHopLe)
+        foreach (var status in TrangThaiBanOptions.TatCa)
         {
             AddStatusCard(cards, status, status);
         }
@@ -343,7 +343,7 @@ public sealed class DiningTableManagementForm : Form
         StyleFilterControl(_areaFilter);
         _statusFilter.DropDownStyle = ComboBoxStyle.DropDownList;
         _statusFilter.Items.Add("Tất cả");
-        _statusFilter.Items.AddRange(BanAn.TrangThaiHopLe.Cast<object>().ToArray());
+        _statusFilter.Items.AddRange(TrangThaiBanOptions.TatCa.Cast<object>().ToArray());
         _statusFilter.SelectedIndex = 0;
         StyleFilterControl(_statusFilter);
         fields.Controls.Add(_codeFilter, 0, 1);
@@ -750,7 +750,7 @@ public sealed class DiningTableManagementForm : Form
     {
         var total = counts.Values.Sum();
         _statusCards[string.Empty].Text = $"Tất cả  {total}";
-        foreach (var status in BanAn.TrangThaiHopLe)
+        foreach (var status in TrangThaiBanOptions.TatCa)
         {
             var count = counts.TryGetValue(status, out var value) ? value : 0;
             _statusCards[status].Text = $"{status}  {count}";

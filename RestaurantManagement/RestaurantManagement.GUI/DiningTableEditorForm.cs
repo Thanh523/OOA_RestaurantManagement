@@ -90,8 +90,8 @@ internal sealed class DiningTableEditorForm : Form
 
         AddField("Trạng thái *", 307, _statusInput);
         _statusInput.DropDownStyle = ComboBoxStyle.DropDownList;
-        _statusInput.Items.AddRange(BanAn.TrangThaiHopLe.Cast<object>().ToArray());
-        _statusInput.SelectedItem = table?.TrangThaiBan ?? BanAn.TrangThaiHopLe[0];
+        _statusInput.Items.AddRange(TrangThaiBanOptions.TatCa.Cast<object>().ToArray());
+        _statusInput.SelectedItem = table?.TrangThaiBan ?? TrangThaiBanOptions.Trong;
 
         _formError.Location = new Point(35, 365);
         _formError.Size = new Size(440, 38);

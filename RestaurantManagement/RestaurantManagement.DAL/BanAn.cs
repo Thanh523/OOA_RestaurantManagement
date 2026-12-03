@@ -9,14 +9,6 @@ public sealed record BanAn(
     int SucChua,
     string TrangThaiBan)
 {
-    public static IReadOnlyList<string> TrangThaiHopLe { get; } =
-    [
-        "Trống",
-        "Đã đặt",
-        "Đang phục vụ",
-        "Đang dọn"
-    ];
-
     public static async Task<List<BanAn>> XemDanhSach()
     {
         const string query = """
@@ -83,7 +75,7 @@ public sealed record BanAn(
             throw new ArgumentException("Sức chứa phải lớn hơn 0.");
         }
 
-        if (!TrangThaiHopLe.Contains(trangThai, StringComparer.Ordinal))
+        if (!TrangThaiBanOptions.IsValid(trangThai))
         {
             throw new ArgumentException("Trạng thái bàn không hợp lệ.");
         }
@@ -136,7 +128,7 @@ public sealed record BanAn(
             throw new ArgumentException("Sức chứa phải lớn hơn 0.");
         }
 
-        if (!TrangThaiHopLe.Contains(trangThai, StringComparer.Ordinal))
+        if (!TrangThaiBanOptions.IsValid(trangThai))
         {
             throw new ArgumentException("Trạng thái bàn không hợp lệ.");
         }
@@ -176,7 +168,7 @@ public sealed record BanAn(
             await connection.OpenAsync();
             await using var command = new SqlCommand(query, connection);
             command.Parameters.Add("@MaBan", SqlDbType.NVarChar, 20).Value = maBan;
-            command.Parameters.Add("@FreeStatus", SqlDbType.NVarChar, 30).Value = TrangThaiHopLe[0];
+            command.Parameters.Add("@FreeStatus", SqlDbType.NVarChar, 30).Value = TrangThaiBanOptions.Trong;
 
             if (await command.ExecuteNonQueryAsync() == 1)
             {
@@ -185,7 +177,7 @@ public sealed record BanAn(
         }
 
         var banAnHienTai = await XemThongTinBan(maBan);
-        if (banAnHienTai is not null && banAnHienTai.TrangThaiBan != TrangThaiHopLe[0])
+        if (banAnHienTai is not null && banAnHienTai.TrangThaiBan != TrangThaiBanOptions.Trong)
         {
             throw new InvalidOperationException(
                 "Chỉ xóa được bàn đang ở trạng thái Trống. Hãy kiểm tra trạng thái hoặc dữ liệu đang liên kết.");
@@ -237,7 +229,7 @@ public sealed record BanAn(
     public static async Task<bool> CapNhatTrangThaiBan(string maBan, string trangThai)
     {
         trangThai = trangThai.Trim();
-        if (!TrangThaiHopLe.Contains(trangThai, StringComparer.Ordinal))
+        if (!TrangThaiBanOptions.IsValid(trangThai))
         {
             throw new ArgumentException("Trạng thái bàn không hợp lệ.");
         }
